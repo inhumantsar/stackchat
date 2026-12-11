@@ -2724,6 +2724,43 @@ do
     toggle('Guild', 'Show linked Discord messages', false)
     assert(not includes(guildHistory, 'accepted bridge'))
     local _, systemHistory = chat('System Messages')
+    do
+        local oldFormatter = ChatFrameUtil.GetAuctionHouseNotificationText
+        local oldStarted, oldCommodity = ERR_AUCTION_STARTED, ERR_AUCTION_COMMODITY_WON_S
+        ERR_AUCTION_STARTED = 'Auction created.'
+        ChatFrameUtil.GetAuctionHouseNotificationText = function(notification, item)
+            if notification == 0 then assert(item == nil); return 'Bid accepted.' end
+            if notification == 4 then return 'Auction sold: ' .. item end
+            return ''
+        end
+        ERR_AUCTION_COMMODITY_WON_S = 'You bought %s × %d.'
+        local _, lootHistory = chat('Loot')
+        local lootCount = #lootHistory.messages
+        local function checkAuction(event, expected, ...)
+            local count = #systemHistory.messages
+            emit(event, ...)
+            assert(#systemHistory.messages == count + 1 and systemHistory.messages[count + 1] == expected,
+                event .. ' should add exactly one localized line to System Messages')
+        end
+        local item = '|Hitem:2589|h[Linen Cloth]|h'
+        checkAuction('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION', 'Auction sold: ' .. item, 4, item, 123)
+        checkAuction('AUCTION_HOUSE_SHOW_NOTIFICATION', 'Bid accepted.', 0)
+        checkAuction('AUCTION_HOUSE_AUCTION_CREATED', 'Auction created.', 123)
+        checkAuction('AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION', 'You bought Linen Cloth × 3.', 'Linen Cloth', 3)
+        assert(#lootHistory.messages == lootCount, 'auction notices must not also go to Loot')
+
+        local label = 'Show system messages'
+        toggle('System Messages', label, false)
+        assert(not includes(systemHistory, 'Auction sold: '))
+        emit('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION', 4, 'blocked auction notice', 124)
+        toggle('System Messages', label, true)
+        assert(includes(systemHistory, 'Auction sold: ' .. item) and not includes(systemHistory, 'blocked auction notice'))
+        local count = #systemHistory.messages
+        emit('AUCTION_HOUSE_SHOW_NOTIFICATION', 99)
+        assert(#systemHistory.messages == count, 'an unrecognized auction notice should not add a blank line')
+        ChatFrameUtil.GetAuctionHouseNotificationText = oldFormatter
+        ERR_AUCTION_STARTED, ERR_AUCTION_COMMODITY_WON_S = oldStarted, oldCommodity
+    end
     emit('CHAT_MSG_BN_INLINE_TOAST_BROADCAST', 'broadcast', 'Friend')
     assert(not includes(systemHistory, 'broadcast'))
     toggle('System Messages', 'Show Battle.net broadcasts', true)

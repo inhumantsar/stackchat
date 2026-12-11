@@ -92,6 +92,8 @@ StackChat's System Messages window is an explicit event list, not a catch-all. G
 | Message type | WoW event | Description | StackChat window | Recommended change |
 | --- | --- | --- | --- | --- |
 | System | `CHAT_MSG_SYSTEM` | General Blizzard-generated text such as command results, rolls, and other notices when emitted on this event. | System Messages |  |
+| Auction House notices | `AUCTION_HOUSE_SHOW_NOTIFICATION`, `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION` | Bid, removal, win, outbid, sale, and expiration notices. | System Messages (**Show system messages**) |  |
+| Auction posted or commodity purchased | `AUCTION_HOUSE_AUCTION_CREATED`, `AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION` | Confirmations that an auction was posted or a commodity was purchased. | System Messages (**Show system messages**) |  |
 | Battle.net system | `CHAT_MSG_BN` | General Battle.net service or social notices, separate from private messages. | System Messages |  |
 | Battle.net alert | `CHAT_MSG_BN_INLINE_TOAST_ALERT` | Inline social alert, for example friend presence or friend-invite feedback. | System Messages | Make Battle.net social alerts optional in System Messages, separate from service notices. |
 | Battle.net broadcast | `CHAT_MSG_BN_INLINE_TOAST_BROADCAST` | Inline notice for a friend's Battle.net broadcast/status message. | System Messages | Make friend broadcasts optional in System Messages, off by default. |

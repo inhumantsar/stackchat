@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Route Auction House notices to **System Messages** under **Show system messages**.
+
 ## [0.1.0b8] - 2026-12-09
 
 - Enter, `/`, and Reply skip minimized whispers. When there’s no eligible chat, the shortcuts open Party, Guild, or Local, in that order.

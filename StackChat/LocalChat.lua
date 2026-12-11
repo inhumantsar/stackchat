@@ -298,6 +298,8 @@ local CHANNELS = {
         key = "systemChat", settingsKey = "systemSettings", title = "System Messages",
         events = {
             CHAT_MSG_SYSTEM = "SYSTEM", CHAT_MSG_BN = "BN",
+            AUCTION_HOUSE_SHOW_NOTIFICATION = "SYSTEM", AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION = "SYSTEM",
+            AUCTION_HOUSE_AUCTION_CREATED = "SYSTEM", AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION = "SYSTEM",
             CHAT_MSG_BN_INLINE_TOAST_ALERT = "BN_INLINE_TOAST_ALERT",
             CHAT_MSG_BN_INLINE_TOAST_BROADCAST = "BN_INLINE_TOAST_BROADCAST",
             CHAT_MSG_BN_INLINE_TOAST_BROADCAST_INFORM = "BN_INLINE_TOAST_BROADCAST_INFORM",
@@ -1422,7 +1424,17 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
                 chatType = "GUILD_DISCORD"
             end
         end
-        if not allows(chatType, channelFilter) or not hasMessageText(text) then return end
+        if not allows(chatType, channelFilter) then return end
+        -- Blizzard writes Auction House notices directly to stock chat, not through CHAT_MSG_SYSTEM.
+        if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
+            local formatNotification = ChatFrameUtil and ChatFrameUtil.GetAuctionHouseNotificationText
+            text, sender = formatNotification and formatNotification(text, sender), nil
+        elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+            text, sender = ERR_AUCTION_STARTED, nil
+        elseif event == "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION" then
+            text, sender = ERR_AUCTION_COMMODITY_WON_S and ERR_AUCTION_COMMODITY_WON_S:format(text, sender), nil
+        end
+        if not hasMessageText(text) then return end
         if channel.transient then layout.hasMessages = true end
         local key = syncScrollbackKey()
         loadScrollback()
