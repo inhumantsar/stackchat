@@ -48,6 +48,18 @@ function addon.CreateChatStack(saved, minWidth)
         return math.max(1, minimum)
     end
 
+    -- FontStrings can keep the previous message's secret text aspect until ClearText().
+    -- Prefer the wrapped pixel height; use a public line count if only the height is restricted.
+    function stack:NotificationHeight(metrics, lineHeight)
+        local height = metrics:GetStringHeight()
+        if issecretvalue and issecretvalue(height) then
+            local lines = metrics:GetNumLines()
+            if issecretvalue(lines) then return lineHeight * 3 end
+            height = lines * lineHeight
+        end
+        return math.max(lineHeight, math.ceil(height))
+    end
+
     function stack:GetMaxHeight() return math.max(saved.maxHeight, limits()) end
     function stack:GetHorizontalBounds() return saved.x, saved.x + saved.width end
 
@@ -73,23 +85,29 @@ function addon.CreateChatStack(saved, minWidth)
     end
 
     local function measure()
-        local fixed, flexible, previous = 0, 0, nil
+        local fixed, priority, flexible, previous = 0, 0, 0, nil
         for _, row in ipairs(rows) do
-            local top, bottom, minimum, wanted, inactive = row.measure(saved.width)
+            local top, bottom, minimum, wanted, inactive, preferred = row.measure(saved.width)
             row.top, row.bottom, row.minimum, row.wanted, row.inactive = top, bottom, minimum, wanted, inactive
+            row.preferred = preferred or minimum
             row.gapAfter = 0
             if not inactive then
                 if previous then previous.gapAfter = gapBefore(previous, row) end
                 previous = row
             end
             fixed = fixed + top + bottom + minimum
-            flexible = flexible + wanted - minimum
+            priority = priority + row.preferred - minimum
+            flexible = flexible + wanted - row.preferred
         end
-        local factor = flexible > 0 and math.min(1, math.max(0, stack:GetMaxHeight() - fixed) / flexible) or 0
+        -- Fit the newest notifications before dividing spare room among history and older messages.
+        local available = math.max(0, stack:GetMaxHeight() - fixed)
+        local priorityFactor = priority > 0 and math.min(1, available / priority) or 0
+        local factor = flexible > 0 and math.min(1, math.max(0, available - priority) / flexible) or 0
         local y = 0
         for _, row in ipairs(rows) do
             row.targetY = y + row.top
-            row.targetHeight = row.minimum + (row.wanted - row.minimum) * factor
+            row.targetHeight = row.minimum + (row.preferred - row.minimum) * priorityFactor
+                + (row.wanted - row.preferred) * factor
             row.fromY, row.fromHeight = row.y or row.targetY, row.height or row.targetHeight
             y = row.targetY + row.targetHeight + row.bottom + row.gapAfter
         end

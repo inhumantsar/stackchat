@@ -290,13 +290,13 @@ function addon.CreateHiddenChat(stack, global, padding, formatDate)
         lineHeight = math.ceil(metrics:GetLineHeight())
         local iconSize = lineHeight + padding
         dropdown:SetSize(iconSize, iconSize)
+        metrics:ClearText()
+        text:ClearText()
         if current then
             local message, r, g, b = current.format()
             metrics:SetText(message)
             text:SetText(message)
             text:SetTextColor(r, g, b)
-        else
-            text:SetText("")
         end
         stack:Invalidate()
     end
@@ -385,7 +385,7 @@ function addon.CreateHiddenChat(stack, global, padding, formatDate)
             measure = function(width)
                 local minimum = getMinimum()
                 local wanted = minimum > 0 and getWanted and getWanted(width, minimum) or minimum
-                return 0, 0, minimum, wanted, minimum == 0
+                return 0, 0, minimum, wanted, minimum == 0, wanted
             end,
             minimumHeight = getMinimum,
             place = function(container, width, y, height)
@@ -402,9 +402,8 @@ function addon.CreateHiddenChat(stack, global, padding, formatDate)
         return current and lineHeight + toastChrome or 0
     end, function(width, minimum)
         metrics:SetWidth(math.max(1, width - 2 * padding))
-        local height = metrics:GetStringHeight()
-        if issecretvalue and issecretvalue(height) then height = lineHeight * 3 end
-        return math.max(minimum, math.min(stack:GetMaxHeight(), math.ceil(height) + toastChrome))
+        local height = stack:NotificationHeight(metrics, lineHeight)
+        return math.max(minimum, math.min(stack:GetMaxHeight(), height + toastChrome))
     end)
     addSharedRow("sharedInput", inputHost, function() return 1 end, function()
         return shared.input and shared.input:IsShown() and shared.input:GetHeight() + INPUT_GAP + 2 or 0

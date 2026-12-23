@@ -161,6 +161,32 @@ local function isHiddenWhisper(destination)
     return destination.channel.sendType == "WHISPER" and destination.isHidden()
 end
 
+-- A complete slash message can go straight to Blizzard without switching StackChat inputs.
+-- Remember the destination, not the numbered slot: slots can change between messages.
+local followUpAliases = { ["/s"] = "/say", ["/y"] = "/yell", ["/guild"] = "/g" }
+local function rememberSlashDestination(text)
+    local command = text:match("^(%S+)%s+%S")
+    if not command then return end
+    command = command:lower()
+    local slot = tonumber(command:match("^/(%d+)$"))
+    if slot and slot > 0 then
+        for _, destination in ipairs(destinations) do
+            local channel = destination.channel
+            if channel.sendType == "CHANNEL" and destination.isAvailable() and channel.getTarget() == slot then
+                lastDestination = destination
+                return
+            end
+        end
+    else
+        local route = commandRoutes[followUpAliases[command] or command]
+        local destination = route and route.destination
+        if destination and destination.channel.sendType ~= "WHISPER" and destination.channel.sendType ~= "PARTY"
+            and destination.isAvailable() then
+            lastDestination = destination
+        end
+    end
+end
+
 local function routeCommand(input, text, replyKey)
     local command = text:lower()
     local route = commandRoutes[command] or commandRoutes[(command:gsub(" $", ""))]
@@ -318,6 +344,7 @@ local function createInput(layoutFrame)
             if routeCommand(self, text) then return end
             local ok, submitted = pcall(submitSlashCommand, text)
             if ok and submitted then
+                rememberSlashDestination(text)
                 closeInput(self)
             else
                 showError("StackChat: Could not run the command. Try the stock chat box.")
@@ -393,9 +420,13 @@ function addon.CreateChatInput(layoutFrame, channel, shared, isHidden, isAvailab
 end
 function addon.RegisterChatInputBindings(options, whispers, fallbackChats)
     if #destinations == 0 then return end
-    local function fallbackDestination()
+    local function canOpen(destination, enter)
+        return destination and destination.isAvailable() and not isHiddenWhisper(destination)
+            and not (enter and destination.channel.sendType == "PARTY" and destination.isHidden())
+    end
+    local function fallbackDestination(enter)
         for _, chat in ipairs(fallbackChats) do
-            if chat.destination and chat.destination.isAvailable() then return chat.destination end
+            if canOpen(chat.destination, enter) then return chat.destination end
         end
     end
     if whispers then commandRoutes["/r"] = { getDestination = whispers.reply, prefix = "" } end
@@ -466,8 +497,9 @@ function addon.RegisterChatInputBindings(options, whispers, fallbackChats)
             end
         else
             local destination = lastDestination
-            if not destination or not destination.isAvailable() or isHiddenWhisper(destination) then
-                destination = fallbackDestination()
+            local enter = button == "LeftButton"
+            if not canOpen(destination, enter) then
+                destination = fallbackDestination(enter)
             end
             if destination then openInput(destination, character, character and 1) end
         end

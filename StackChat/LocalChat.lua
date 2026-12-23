@@ -921,7 +921,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
         end
         return label, true
     end
-    local function formatMessage(entry)
+    local function formatMessage(entry, forNotification)
         local chatType, text, sender = entry.chatType, entry.text, entry.sender
         local senderIsSecret = issecretvalue and issecretvalue(sender)
         local hasSender = senderIsSecret or (type(sender) == "string" and sender ~= "")
@@ -978,6 +978,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
         if not (issecretvalue and issecretvalue(text)) then
             local prefix = MESSAGE_PREFIXES[chatType]
             if prefix then text = prefix .. text end
+            if forNotification then text = text:gsub("[\r\n]%s*$", "") end
         end
         local color = chatColor(entry.colorType) or chatColor(chatType) or chatColor("SYSTEM")
         if color then return text, color.r, color.g, color.b end
@@ -1017,7 +1018,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
 
     local previewFrame, previewElapsed, previewDuration, previewStartAlpha
     local toastEntries, toastRows = {}, {}
-    local toastWanted = 1
+    local toastWanted, toastNewest = 1, 1
 
     local function getToastRow(index)
         local row = toastRows[index]
@@ -1034,7 +1035,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
     local function clearToastRows(first)
         for i = first, #toastRows do
             toastRows[i]:Hide()
-            toastRows[i]:SetText("")
+            toastRows[i]:ClearText()
         end
     end
 
@@ -1057,19 +1058,20 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
 
         -- Stack upwards from the newest message so the oldest are omitted if space runs out.
         local measured, displayed, contentHeight, visibleHeight = 0, 0, 0, 0
+        local newestHeight = 0
         for i = #toastEntries, 1, -1 do
             local row = getToastRow(measured + 1)
             row:SetFontObject(fontObject)
             row:SetWidth(width - 2 * CHAT_SIDE_PADDING)
             row:SetHeight(0)
-            local text, r, g, b = formatMessage(toastEntries[i])
+            row:ClearText()
+            local text, r, g, b = formatMessage(toastEntries[i], true)
             row:SetText(text)
             row:SetTextColor(r, g, b)
-            local height = row:GetStringHeight()
-            if issecretvalue and issecretvalue(height) then height = lineHeight * 3 end
-            height = math.min(heightLimit, math.max(lineHeight, height))
+            local height = math.min(heightLimit, stack:NotificationHeight(row, lineHeight))
             if contentHeight + height > heightLimit then break end
             measured = measured + 1
+            if measured == 1 then newestHeight = height + 2 * CHAT_TOP_PADDING end
             contentHeight = contentHeight + height
             local remainingHeight = displayLimit - visibleHeight
             -- Padding subtraction can leave an exact fit a fraction of a pixel short.
@@ -1090,8 +1092,8 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
         clearToastRows(displayed + 1)
 
         local wanted = contentHeight + 2 * CHAT_TOP_PADDING
-        if toastWanted ~= wanted then
-            toastWanted = wanted
+        if toastWanted ~= wanted or toastNewest ~= newestHeight then
+            toastWanted, toastNewest = wanted, newestHeight
             stack:Invalidate()
         end
         toast:SetSize(width, math.min(wanted, availableHeight))
@@ -1364,7 +1366,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
     local function showNewEntry(entry)
         if state == "hidden" then
             if options.newMessageMode ~= "none" then
-                shared.enqueue(stackRow, function() return formatMessage(entry) end)
+                shared.enqueue(stackRow, function() return formatMessage(entry, true) end)
             end
             return
         end
@@ -1527,7 +1529,7 @@ local function createChatWindow(channel, layout, options, global, stack, shared,
             return top, bottom, minimum, expandedHeight()
         elseif toast:IsShown() then
             local minimum = math.min(toastWanted, toastLineHeight() + 2 * CHAT_TOP_PADDING)
-            return top, bottom, minimum, math.max(minimum, toastWanted)
+            return top, bottom, minimum, toastWanted, false, toastNewest
         end
         return top, bottom, 1, 1
     end

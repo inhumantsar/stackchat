@@ -133,6 +133,7 @@ local function widget(kind, name, parent)
     function f:GetHighlightTexture() return buttonTexture(self, 'highlightTexture') end
     function f:SetColorTexture(...) self.fill = {...} end
     function f:SetText(t) self.text = t end
+    function f:ClearText() self.text = '' end
     function f:GetText() return self.text end
     function f:GetTextColor() return unpack(rawget(self, 'color') or { 1, .8, .4 }) end
     function f:SetTextColor(...) self.color = { ... } end
@@ -1272,6 +1273,76 @@ do
     ChatFrameUtil, issecretvalue = oldUtil, oldSecret
     GetPlayerInfoByGUID, RAID_CLASS_COLORS = oldPlayerInfo, oldColors
 end
+
+-- A restricted measurement must not force every message on a reused FontString to three lines.
+do
+    local oldSecret, restricted = issecretvalue, {}
+    local wasInParty = inParty
+    inParty = true
+    issecretvalue = function(value) return value == restricted end
+    for _, placement in ipairs({'docked', 'floating', 'hidden'}) do
+        initialize({ stack = { width = 360, maxHeight = 500 }, partyChat = { stackHeight = 900 },
+            guildChat = { state = placement }, localChat = { state = placement } })
+        local guild, localWindow, sharedPreview
+        for _, f in ipairs(frames) do
+            if f.events.CHAT_MSG_GUILD then guild = f end
+            if f.events.CHAT_MSG_SAY then localWindow = f end
+            -- A tall history can yield space without clipping the newest notification.
+            if f.events.CHAT_MSG_PARTY then click(child(f.parent, 'Button')) end
+            if f.scripts.OnUpdate and f.parent == UIParent then driver = f end
+            if f.scripts.OnUpdate and f.parent ~= UIParent then sharedPreview = f end
+        end
+        local function check(chat, event, message, lines)
+            local preview = sharedPreview
+            if placement ~= 'hidden' then
+                for _, f in ipairs(frames) do
+                    if f.parent == chat.parent and f.hyperlinks then preview = f end
+                end
+            end
+            local function send(text)
+                chat:fire('OnEvent', event, text, 'Sender'); tick(); tick()
+                assert(preview:IsVisible())
+            end
+            local function expire()
+                if placement == 'hidden' then advanceToast(preview, 12)
+                else child(chat.parent, 'Button'):fire('OnUpdate', 12) end
+                tick()
+            end
+            send('initial'); expire()
+            local metrics = placement == 'hidden' and preview.parent.parts[2] or preview.parts[1]
+            local naturalHeight, setText, clearText = metrics.GetStringHeight, metrics.SetText, metrics.ClearText
+            local numLines = rawget(metrics, 'GetNumLines')
+            local sticky, restrictedHeight
+            function metrics:SetText(text)
+                restrictedHeight = text:find('restricted', 1, true)
+                sticky = sticky or restrictedHeight
+                setText(self, text)
+            end
+            function metrics:ClearText() sticky = false; clearText(self) end
+            function metrics:GetStringHeight() return sticky and restricted or naturalHeight(self) end
+            function metrics:GetNumLines()
+                if not restrictedHeight or self.text:find('private', 1, true) then return restricted end
+                return naturalHeight(self) / self:GetLineHeight()
+            end
+            local function checkHeight()
+                local height = placement == 'hidden' and preview.parent:GetHeight() - 29 or preview:GetHeight() - 14
+                assert(height == lines * 16, placement .. ' ' .. event .. ': expected ' .. lines .. ' lines, got ' .. height / 16)
+            end
+            send('restricted ' .. message); checkHeight(); expire()
+            send('restricted private'); expire() -- Both height and line count are inaccessible.
+            send(message .. '\r\n \n'); checkHeight()
+            assert(preview.parts[1]:GetText():sub(-#message) == message, 'discard trailing blank lines in notifications')
+            expire()
+            metrics.GetStringHeight, metrics.SetText, metrics.ClearText = naturalHeight, setText, clearText
+            metrics.GetNumLines = numLines
+        end
+        check(guild, 'CHAT_MSG_GUILD', ('long '):rep(40), 5)
+        check(localWindow, 'CHAT_MSG_SAY', 'short', 1)
+    end
+    issecretvalue = oldSecret
+    inParty = wasInParty
+end
+
 -- Docked notification previews must not exceed the corresponding expanded history.
 do
     for _, bounds in ipairs({
@@ -2481,6 +2552,73 @@ do
     C_BattleNet, BNet_GetBNetIDAccount, C_Timer = oldBattleNet, oldResolveAccount, oldTimer
     WOW_PROJECT_ID, BNGetFriendIndex = oldGameProject, oldFriendIndex
     ChatFrameUtil, SLASH_WHISPER1, issecretvalue = oldUtil, oldWhisperCommand, oldSecret
+end
+
+-- Enter follows a submitted slash message into Shared without adding hidden chats to the Tab cycle.
+do
+    local oldUtil, oldGeneral, oldChannel = ChatFrameUtil, C_ChatInfo.GetGeneralChannelLocalID, GetChannelName
+    local wasInParty, wasInGuild = inParty, inGuild
+    inParty, inGuild = true, true
+    local generalSlot, tradeSlot = 1, 2
+    C_ChatInfo.GetGeneralChannelLocalID = function() return generalSlot end
+    GetChannelName = function(name) assert(name == 'Trade'); return tradeSlot end
+    local stock, submitted = widget('EditBox', nil, UIParent)
+    function stock:GetScript(event) return self.scripts[event] end
+    stock:SetScript('OnEnterPressed', function(self) submitted = self:GetText() end)
+    ChatFrameUtil = { ChooseBoxForSend = function() return stock end }
+    initialize({ localChat = { state = 'hidden' }, partyChat = { state = 'hidden' },
+        whisperChat = { state = 'hidden' }, global = { separateWhispers = false } })
+    local open, shared, guildBox, guildWindow
+    for _, f in ipairs(frames) do
+        if f.name == 'StackChatOpenChatButton' then open = f end
+        if f.kind == 'EditBox' and not shared then shared = f end
+        if f.events.CHAT_MSG_GUILD then guildBox, guildWindow = child(f.parent, 'EditBox'), f end
+    end
+    local function slash(command)
+        open:fire('OnClick', 'LeftButton')
+        local box = guildBox:HasFocus() and guildBox or shared
+        assert(box:HasFocus())
+        box:SetText(command .. ' first'); box:fire('OnEnterPressed')
+        assert(submitted == command .. ' first' and not box:IsShown(), 'preserve the stock send for ' .. command)
+        submitted = nil
+    end
+    local function followUp(command, kind, slot)
+        open:fire('OnClick', 'LeftButton')
+        assert(shared:HasFocus() and shared:GetText() == '', command .. ' should reopen a blank Shared composer')
+        local before = #sent
+        shared:SetText('follow-up'); shared:fire('OnEnterPressed')
+        assert(#sent == before + 1, 'send exactly one follow-up after ' .. command)
+        local message = sent[#sent]
+        assert(message[1] == 'follow-up' and message[2] == kind and message[4] == slot, 'wrong target after ' .. command)
+    end
+    slash('/1'); followUp('/1', 'CHANNEL', 1)
+    slash('/2'); followUp('/2', 'CHANNEL', 2)
+    generalSlot, tradeSlot = 2, 7
+    slash('/7'); tradeSlot = 4; followUp('/7', 'CHANNEL', 4) -- Remember the channel, not its old slot.
+    slash('/2'); followUp('/2', 'CHANNEL', 2)
+    slash('/s'); followUp('/s', 'SAY')
+    slash('/y'); followUp('/y', 'SAY') -- Local's normal send mode, not a sticky yell.
+    open:fire('OnClick', 'LeftButton')
+    shared:SetText('draft'); shared:fire('OnTabPressed')
+    assert(guildBox:HasFocus() and guildBox:GetText() == 'draft', 'Tab should still leave Shared for a visible chat')
+    guildBox:SetText('/p '); guildBox:fire('OnTextChanged', true)
+    assert(shared:HasFocus(), 'an explicit /p should still target hidden Party')
+    shared:SetText('party message'); shared:fire('OnEnterPressed')
+    assert(sent[#sent][2] == 'PARTY')
+    open:fire('OnClick', 'LeftButton')
+    assert(guildBox:HasFocus() and not shared:IsShown(), 'Enter must skip hidden Party as both last chat and fallback')
+    guildBox:SetText('/w '); guildBox:fire('OnTextChanged', true)
+    assert(shared:HasFocus(), 'an explicit /w should still target hidden Whispers')
+    shared:SetText('/w Friend hello'); shared:fire('OnEnterPressed')
+    open:fire('OnClick', 'LeftButton')
+    assert(guildBox:HasFocus() and not shared:IsShown(), 'Enter must skip hidden Whispers after a send')
+    guildBox:fire('OnEscapePressed')
+    contextAction(chatButton(guildWindow), 'Hide')
+    slash('/s'); followUp('/s', 'SAY')
+    slash('/guild'); followUp('/guild', 'GUILD')
+    slash('/Y'); followUp('/Y', 'SAY')
+    ChatFrameUtil, C_ChatInfo.GetGeneralChannelLocalID, GetChannelName = oldUtil, oldGeneral, oldChannel
+    inParty, inGuild = wasInParty, wasInGuild
 end
 
 -- Chat-opening shortcuts fall back by membership rather than opening a hidden whisper.
