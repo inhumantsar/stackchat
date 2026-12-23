@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
 - Give the newest chat notification room to wrap before expanding older messages, and remove extra blank lines beneath short notifications.
 - Press **Enter** after a slash message to keep chatting in the same channel, even in **Shared**. Hidden Party and Whispers stay excluded, and **Tab** still skips hidden chats.
 
