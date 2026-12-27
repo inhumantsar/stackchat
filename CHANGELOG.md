@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Rewrite README for players ahead of the CurseForge release, highlighting CurseForge installation, everyday controls, and a placeholder for a preview GIF.
+- Add MIT `LICENSE` file.
+- Add project logo (`assets/logo.png`).
+
 ## [0.1.2] - 2026-12-23
 
 - Give the newest chat notification room to wrap before expanding older messages, and remove extra blank lines beneath short notifications.
