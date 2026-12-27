@@ -1,6 +1,6 @@
 # StackChat
 
-**Version:** 0.1.2
+**Version:** 0.1.3
 
 **StackChat** is a WoW: Forever addon that replaces WoW’s cluttered single chat box with clean, stackable windows that stay out of your way until you need them.
 

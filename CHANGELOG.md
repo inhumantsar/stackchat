@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-27
+
 - Rewrite README for players ahead of the CurseForge release, highlighting CurseForge installation, everyday controls, and a placeholder for a preview GIF.
 - Add MIT `LICENSE` file.
 - Add project logo (`assets/logo.png`).
